@@ -7,7 +7,7 @@ import os
 from pathlib import Path
 import sqlite3
 
-from app.seed import SEED_ROWS
+from app.seed import SEED_ROWS, SETTINGS_SEED
 
 
 class Store:
@@ -26,22 +26,32 @@ class Store:
                     for name, rows in SEED_ROWS.items()
                 ],
             )
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)"
+            )
+            db.executemany(
+                "INSERT OR IGNORE INTO settings VALUES (?,?)",
+                list(SETTINGS_SEED.items()),
+            )
 
     def connect(self):
         return sqlite3.connect(self.path, timeout=10)
 
     @contextmanager
-    def edit(self, module):
+    def edit(self, *modules):
+        """开启写事务；可一次挂载多个模块，事务内对任一挂载模块的修改都会落库。"""
+        targets = modules or (None,)
         with closing(self.connect()) as db, db:
             db.execute("BEGIN IMMEDIATE")
-            records = self.read(db, module)
-            token = self.active.set((db, module, records))
+            records_map = {module: self.read(db, module) for module in targets}
+            token = self.active.set((db, records_map))
             try:
                 yield
-                db.execute(
-                    "UPDATE modules SET records=? WHERE name=?",
-                    (json.dumps(records, ensure_ascii=False), module),
-                )
+                for module, records in records_map.items():
+                    db.execute(
+                        "UPDATE modules SET records=? WHERE name=?",
+                        (json.dumps(records, ensure_ascii=False), module),
+                    )
             finally:
                 self.active.reset(token)
 
@@ -52,19 +62,56 @@ class Store:
         ).fetchone()
         return json.loads(row[0]) if row else []
 
+    def get_setting(self, key: str, default=None):
+        """读取键值配置；事务中优先读事务连接，保证同一事务看到自己的修改。"""
+        active = self.active.get()
+        if active:
+            db, _ = active
+            row = db.execute(
+                "SELECT value FROM settings WHERE key=?", (key,)
+            ).fetchone()
+            return row[0] if row else default
+        with closing(self.connect()) as db:
+            row = db.execute(
+                "SELECT value FROM settings WHERE key=?", (key,)
+            ).fetchone()
+        return row[0] if row else default
+
+    def set_setting(self, key: str, value: str) -> None:
+        active = self.active.get()
+        if active:
+            db, _ = active
+            db.execute(
+                "INSERT INTO settings(key, value) VALUES(?,?) "
+                "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                (key, value),
+            )
+            return
+        with closing(self.connect()) as db, db:
+            db.execute(
+                "INSERT INTO settings(key, value) VALUES(?,?) "
+                "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                (key, value),
+            )
+
     def module_names(self):
         return sorted(SEED_ROWS)
 
     def rows(self, module):
         active = self.active.get()
         if active:
-            db, current, records = active
-            return records if module == current else self.read(db, module)
+            db, records_map = active
+            if module in records_map:
+                return records_map[module]
+            return self.read(db, module)
         with closing(self.connect()) as db:
             return self.read(db, module)
 
     def find(self, module, entry_id):
         return next((row for row in self.rows(module) if row["id"] == entry_id), None)
+
+    def next_id(self, module):
+        return max((int(row.get("id", 0)) for row in self.rows(module)), default=0) + 1
 
     def overview(self):
         with closing(self.connect()) as db:

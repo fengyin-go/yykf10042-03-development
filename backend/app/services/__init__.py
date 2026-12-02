@@ -18,6 +18,8 @@ from app.services.light import LightService
 from app.services.power import PowerService
 from app.services.signal import SignalService
 from app.services.position import PositionService
+from app.services.drift import DriftService
+from app.services.driftcheck import DriftCheckService
 from app.services.tower import TowerService
 from app.services.battery import BatteryService
 from app.services.panel import PanelService
@@ -40,6 +42,8 @@ SERVICES: dict[str, BaseModuleService] = {
     "power": PowerService(),
     "signal": SignalService(),
     "position": PositionService(),
+    "drift": DriftService(),
+    "driftcheck": DriftCheckService(),
     "tower": TowerService(),
     "battery": BatteryService(),
     "panel": PanelService(),

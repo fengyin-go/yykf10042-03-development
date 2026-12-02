@@ -74,8 +74,8 @@
       <form class="modal" @submit.prevent="submitCreate">
         <h3>登记{{ meta.entity }}</h3>
         <label v-for="field in meta.fields" :key="field" class="create-field">
-          <span>{{ field }}</span>
-          <input v-model="createValues[field]" :data-testid="`create-${field}`" :required="meta.fields.slice(0, 3).includes(field)" />
+          <span>{{ field }}{{ autoFields.includes(field) ? '（系统自动生成）' : '' }}</span>
+          <input v-model="createValues[field]" :data-testid="`create-${field}`" :required="isRequired(field)" />
         </label>
         <div class="page-actions">
           <button class="btn" type="button" @click="showCreate = false">取消</button>
@@ -112,15 +112,29 @@ const total = ref(0)
 const errorMessage = ref('')
 const filters = ref<Record<string, string>>({})
 const filterFields = meta.fields.slice(0, 3)
+// 编号/结论类字段由后端按规则自动生成，登记时不做前端必填限制。
+const AUTO_FIELDS = new Set([
+  '测点编号', '办理单编号', '核查编号', '登记编号', '依据测点清单', '状态依据',
+  '登记时间', '生效时间', '控制点核对', '签发资格', '安排结论',
+])
+// 业务上允许留空、由后端按其他登记内容推导的字段。
+const OPTIONAL_FIELDS = new Set(['漂移事件', '关联更正单'])
+const autoFields = meta.fields.filter((field) => AUTO_FIELDS.has(field))
+function isRequired(field: string): boolean {
+  return meta.fields.slice(0, 3).includes(field)
+    && !AUTO_FIELDS.has(field)
+    && !OPTIONAL_FIELDS.has(field)
+}
 const showCreate = ref(false)
 const creating = ref(false)
 const createValues = ref<Record<string, string>>({})
 const stats = computed(() => [
   { label: meta.metrics[0], value: total.value },
-  { label: meta.metrics[1], value: rows.value.filter((row) => row.status === meta.statuses[1]).length },
+  // 待办统一以后端 pending 标记为准，兼容各模块不同的待办状态名称。
+  { label: meta.metrics[1], value: rows.value.filter((row) => row.pending).length },
   {
     label: meta.metrics[2],
-    value: rows.value.filter((row) => row.status === (meta.statuses.includes('已确认') ? '已确认' : meta.statuses[meta.statuses.length - 1])).length,
+    value: rows.value.filter((row) => String(row.status) === meta.statuses[2]).length,
   },
 ])
 const statusSummary = computed(() =>

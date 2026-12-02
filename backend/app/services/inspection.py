@@ -32,7 +32,9 @@ class InspectionService(BaseModuleService):
         return sum(1 for b in beacon_rows
                    if b.get("所属航道") in waterway_names and b.get("status") == "已确认")
 
-    def _run_action(self, entry_id: int, action: str) -> tuple[dict[str, Any] | None, str]:
+    def _run_action(
+        self, entry_id: int, action: str, remark: str | None = None
+    ) -> tuple[dict[str, Any] | None, str]:
         entry = store.find(self.MODULE, entry_id)
         if entry is None:
             return None, f"{self.ENTITY} {entry_id} 不存在或已归档"
